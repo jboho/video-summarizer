@@ -125,23 +125,17 @@ def fetch_metadata(url: str, cookies_browser: str | None = None) -> dict:
 _RATE_LIMIT_RE = re.compile(r"HTTP Error 429|Too Many Requests", re.IGNORECASE)
 
 
-def download_subs(
-    url: str, workdir: Path, cookies_browser: str | None = None
-) -> Path | None:
-    """
-    Download subtitles as VTT. Prefers manual English subs; falls back to
-    auto-generated captions. Returns the path to the .vtt file, or None if the
-    video has no captions in any English variant.
-    """
-    proc = subprocess.run(
+def _run_yt_dlp_subs(
+    url: str, workdir: Path, cookies_browser: str | None, sub_langs: str
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
         [
             "yt-dlp",
             "--skip-download",
             "--write-subs",
             "--write-auto-subs",
-            # en.* also matches en-US, en-GB, and YouTube's "en-orig" auto track.
             "--sub-langs",
-            "en.*",
+            sub_langs,
             "--sub-format",
             "vtt",
             "--convert-subs",
@@ -156,7 +150,25 @@ def download_subs(
         text=True,
         check=False,
     )
+
+
+def download_subs(
+    url: str, workdir: Path, cookies_browser: str | None = None
+) -> Path | None:
+    """
+    Download subtitles as VTT. Prefers manual English subs; falls back to
+    auto-generated captions. Returns the path to the .vtt file, or None if the
+    video has no captions in any English variant.
+    """
+    # en.* also matches en-US, en-GB, and YouTube's "en-orig" auto track.
+    proc = _run_yt_dlp_subs(url, workdir, cookies_browser, "en.*")
     vtts = sorted(workdir.glob("*.vtt"))
+    if not vtts and proc.returncode != 0 and _RATE_LIMIT_RE.search(proc.stderr or ""):
+        # yt-dlp stops at the first failed track, and YouTube throttles some
+        # tracks (the translated "en", en-de) while serving en-orig. Retry
+        # with the original-language track alone.
+        proc = _run_yt_dlp_subs(url, workdir, cookies_browser, "en-orig")
+        vtts = sorted(workdir.glob("*.vtt"))
     if not vtts:
         if proc.returncode != 0:
             # A failed download is not the same as a video without captions.
