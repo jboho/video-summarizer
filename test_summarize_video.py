@@ -1204,6 +1204,57 @@ def test_download_subs_signal_exit_without_files_dies(monkeypatch, tmp_path, cap
     assert "exited with -9" in capsys.readouterr().err
 
 
+_ERR_429 = "ERROR: Unable to download video subtitles for 'en': HTTP Error 429"
+
+
+def _langs_of(cmd):
+    return cmd[cmd.index("--sub-langs") + 1]
+
+
+def test_download_subs_429_retries_with_en_orig(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(_langs_of(cmd))
+        if _langs_of(cmd) == "en-orig":
+            (tmp_path / "abc.en-orig.vtt").write_text(_VTT, encoding="utf-8")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=1, stdout="", stderr=_ERR_429)
+
+    monkeypatch.setattr(sv.subprocess, "run", fake_run)
+    assert sv.download_subs("http://x", tmp_path, "chrome").name == "abc.en-orig.vtt"
+    assert calls == ["en.*", "en-orig"]
+
+
+def test_download_subs_429_on_both_passes_still_dies(monkeypatch, tmp_path, capsys):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(_langs_of(cmd))
+        return SimpleNamespace(returncode=1, stdout="", stderr=_ERR_429)
+
+    monkeypatch.setattr(sv.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        sv.download_subs("http://x", tmp_path, "chrome")
+    assert calls == ["en.*", "en-orig"]
+    assert "HTTP Error 429" in capsys.readouterr().err
+
+
+def test_download_subs_non_429_failure_does_not_retry(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(_langs_of(cmd))
+        return SimpleNamespace(
+            returncode=1, stdout="", stderr="ERROR: Video unavailable"
+        )
+
+    monkeypatch.setattr(sv.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        sv.download_subs("http://x", tmp_path)
+    assert calls == ["en.*"]
+
+
 def test_download_subs_clean_exit_without_files_is_none(monkeypatch, tmp_path):
     _fake_subs_run(monkeypatch, tmp_path, [])
     assert sv.download_subs("http://x", tmp_path) is None
