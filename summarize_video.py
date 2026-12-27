@@ -167,8 +167,11 @@ def download_subs(
         # yt-dlp stops at the first failed track, and YouTube throttles some
         # tracks (the translated "en", en-de) while serving en-orig. Retry
         # with the original-language track alone.
-        proc = _run_yt_dlp_subs(url, workdir, cookies_browser, "en-orig")
+        retry = _run_yt_dlp_subs(url, workdir, cookies_browser, "en-orig")
         vtts = sorted(workdir.glob("*.vtt"))
+        # With no en-orig track yt-dlp exits 0 and saves nothing: keep the 429.
+        if vtts or retry.returncode != 0:
+            proc = retry
     if not vtts:
         if proc.returncode != 0:
             # A failed download is not the same as a video without captions.
