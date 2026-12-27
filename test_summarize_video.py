@@ -1240,6 +1240,21 @@ def test_download_subs_429_on_both_passes_still_dies(monkeypatch, tmp_path, caps
     assert "HTTP Error 429" in capsys.readouterr().err
 
 
+def test_download_subs_429_without_en_orig_track_keeps_429(
+    monkeypatch, tmp_path, capsys
+):
+    # yt-dlp exits 0 and writes nothing when the video has no en-orig track.
+    def fake_run(cmd, **kwargs):
+        if _langs_of(cmd) == "en-orig":
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=1, stdout="", stderr=_ERR_429)
+
+    monkeypatch.setattr(sv.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        sv.download_subs("http://x", tmp_path, "chrome")
+    assert "HTTP Error 429" in capsys.readouterr().err
+
+
 def test_download_subs_non_429_failure_does_not_retry(monkeypatch, tmp_path):
     calls = []
 
